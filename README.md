@@ -1,5 +1,6 @@
-# OxyPulse · 基于 STM32 与 MAX30102 的反射式无创脉搏血氧与心率监测系统
+# OxyPulse · 基于 STM32 与 MAX30102 的四层板可穿戴血氧与心率监测系统
 
+[![PCB](https://img.shields.io/badge/PCB-4--Layer%2037.1%C3%9732.6mm-1D4ED8?style=flat-square)](hardware)
 [![MCU](https://img.shields.io/badge/MCU-STM32F103C8T6%2072MHz-0052CC?style=flat-square)](firmware/xueyang)
 [![Sensor](https://img.shields.io/badge/Sensor-MAX30102%2018--bit%20100Hz-0D9488?style=flat-square)](firmware/xueyang/code/max30102.c)
 [![Display](https://img.shields.io/badge/Display-1.3%22%20SH1106%20OLED-059669?style=flat-square)](firmware/xueyang/code/oled.c)
@@ -7,16 +8,18 @@
 [![Build](https://img.shields.io/badge/Keil%20AC6%2FAC5-0%20Error%200%20Warning-16A34A?style=flat-square)](firmware/xueyang/MDK-ARM/xueyang.uvprojx)
 [![License](https://img.shields.io/badge/License-MIT-slate?style=flat-square)](LICENSE)
 
-> **独立完成的端到端嵌入式医疗传感与信号处理项目**：以 **STM32F103C8T6** 为主控、**MAX30102** 为反射式光电前端、**1.3 寸 SH1106 OLED** 为本地人机交互屏，并配套自研 **OxyPulse** PC 端实时滤波与频谱分析上位机，实现接近商用指夹式血氧仪的平稳测量体验。
+> **独立完成的端到端嵌入式硬件与信号处理项目**：基于 **嘉立创 EDA 专业版** 完成 **`37.084 mm × 32.639 mm` 四层可穿戴 PCB**（Top Signal / Inner1 GND / Inner2 3V3 / Bottom Signal）原理图与高密度双面贴装布局设计，搭载 **STM32F103C8T6** 主控、**MAX30102** 反射式光电前端、**1.3 寸 SH1106 OLED**（1×4 排母直插）与 **CR1220 VBAT** 掉电保持电路，并配套自研 **OxyPulse** PC 端实时数字滤波与频谱分析上位机，实现接近商用指夹/腕表式血氧仪的平稳测量体验。
 
-<p align="center">
-  <img src="docs/images/hardware_panorama.png" width="76%" alt="系统硬件全景实物连接图" />
-</p>
+| 四层板 3D 正面视图（STM32F103C8T6 / TYPE-C / LDO / OLED 排针 / RGB） | 四层板 3D 背面视图（MAX30102 / CR1220 电池座 / 双按键 / UART1 / SWD） |
+| :---: | :---: |
+| <img src="hardware/pcb_3d_top.png" width="100%" alt="四层板3D正面视图" /> | <img src="hardware/pcb_3d_bottom.png" width="100%" alt="四层板3D背面视图" /> |
 
 ---
 
 ## 核心工程亮点
 
+- **四层可穿戴高密度 PCB 设计（`37.084 × 32.639 mm`，完整地/电源内电层）**
+  采用标准嘉立创 `JLC04161H-7628` 四层叠层（总板厚 `1.5862 mm`）：`TopLayer (1 oz 信号)` — `Inner1 (0.5 oz 完整 GND 平面)` — `Inner2 (0.5 oz 独立 3V3 电源平面)` — `BottomLayer (1 oz 信号)`；3 mm 圆角外框 + 上下表带穿槽，正反双面高密度布局（正面核心数字与供电电路，背面贴肤侧 MAX30102 光电窗口 + CR1220 备电 + 定制双校徽丝印），为 400 kHz I2C 与微弱 PPG 光电信号提供低阻抗回流路径与电磁屏蔽。
 - **100 Hz Data-Ready 硬件节拍同步（零 TIM 定时器占用）**
   通过向 MAX30102 写入 `REG_SPO2_CONFIG = 0x27` 设定片内 18-bit Σ-Δ ADC 采样率 `100 Hz`（411 µs 脉宽），由传感器每 `10 ms` 拉低 `INT (PB5)` 引脚触发 STM32 读取 6 字节 FIFO，从根本上消除 MCU 晶振与传感器振荡器频差导致的 FIFO 漂移。
 - **共享 I2C1 总线 + 分时按页刷新（单拍 `9.17 ms < 10 ms` 零丢点）**
@@ -27,6 +30,52 @@
   开机 5 秒预热期间逐笔勾勒 254 段矢量线条（左：江苏科技大学校徽，右：海洋学院院徽），全部矢量线段与 3 张 `64×64` 单色照片（Atkinson 抖动 + 漫画黑线保留）以 `const` 存放 Flash（仅占 `2.5 KB`，0 字节额外 SRAM）。
 - **OxyPulse PC 端实时数字滤波与双端对照上位机**
   基于 Python + SciPy + Edge WebView2：集成 50 Hz IIR 陷波、0.5~5.0 Hz 零相位 Butterworth 带通、Savitzky-Golay 形态平滑、时域峰距与归一化自相关双校验、独立时间基准平稳器，支持双通道 PPG 叠加对比、实时 FFT 频谱、历史趋势以及 10 列 CSV / 高清 PNG 一键导出。
+
+---
+
+## 四层板硬件设计（嘉立创 EDA 专业版）
+
+> 完整高清 PDF 工程图纸已归档至 [`hardware/`](hardware)：
+> - 原理图 PDF（2 页）：[`OxyPulse_Schematic_4Layer_V1.0.pdf`](hardware/OxyPulse_Schematic_4Layer_V1.0.pdf)
+> - 四层 PCB 图纸合集 PDF（3D / 2D / 布线 / 层叠）：[`OxyPulse_PCB_4Layer_V1.0.pdf`](hardware/OxyPulse_PCB_4Layer_V1.0.pdf)
+
+### 1. 四层叠层结构与 2D 布局布线
+
+- **外形尺寸**：`37.084 mm × 32.639 mm`（`R = 3 mm` 圆角可穿戴腕表式板框，上下对称条形表带开槽 + 对角定位孔）
+- **四层物理叠层（`JLC04161H-7628`，板厚 `1.5862 mm`）**：
+  - **L1 TopLayer（顶层，1 oz / 0.035 mm）**：主控 `STM32F103C8T6`、TYPE-C 16PIN、`AMS1117-3.3` LDO、8 MHz / 32.768 kHz 双晶振、复位按键、LED / RGB 及 GPIO 测试点
+  - **L2 Inner1（内层 1，0.5 oz / 0.0152 mm）**：完整 **GND 参考地平面**，显著降低高速时钟与 I2C 回流环路面积
+  - **L3 Inner2（内层 2，0.5 oz / 0.0152 mm）**：独立 **3V3 电源内电层**，配合 4×100 nF 芯片近端去耦电容与 2×10 µF 储能电容实现低纹波供电
+  - **L4 BottomLayer（底层，1 oz / 0.035 mm）**：贴肤侧 `MAX30102` 光电传感器模块、`CR1220` 纽扣电池座 + `BAT54C` VBAT 自动切换、`SW1/SW2` 硬件消抖按键、`UART1` 与 `SWD` 排针接口
+
+| 2D PCB 顶层预览（Top） | 2D PCB 底层预览（Bottom） |
+| :---: | :---: |
+| <img src="hardware/pcb_2d_top.png" width="100%" alt="2D PCB顶层预览" /> | <img src="hardware/pcb_2d_bottom.png" width="100%" alt="2D PCB底层预览" /> |
+
+| 四层板全层走线与覆铜视图 | 四层板物理堆叠参数（JLC04161H-7628） |
+| :---: | :---: |
+| <img src="hardware/pcb_layout_routing.png" width="100%" alt="四层板全层布线视图" /> | <img src="hardware/pcb_4layer_stackup.png" width="100%" alt="四层板物理堆叠参数" /> |
+
+### 2. 系统原理图（2 页完整电路）
+
+| 图页 1：主控电路（MCU / TYPE-C / LDO / 晶振 / 复位 / BOOT / SWD） | 图页 2：外设接口（MAX30102 / 1.3" OLED 排针 / VBAT / RGB / 按键 / UART1） |
+| :---: | :---: |
+| <img src="hardware/schematic_1_mcu.png" width="100%" alt="原理图页1-主控电路" /> | <img src="hardware/schematic_2_peripherals.png" width="100%" alt="原理图页2-外设接口" /> |
+
+### 3. PCB 模块位号与引脚映射（含模块化排针直插设计）
+
+| 功能模块 | PCB 位号 / 封装 | STM32F103C8T6 引脚 | 设计说明 |
+| :--- | :--- | :--- | :--- |
+| **主控 MCU** | `U3` (`LQFP-48`, Top) | 72 MHz (`X1` 8 MHz + `X2` 32.768 kHz) | 引出 `TP1~TP6` / `TP10~TP11` 测试点（`PA0~PA3`, `PB8~PB11`） |
+| **1.3" SH1106 OLED** | `H2` (`1×4P 2.54mm` 排针, 顶部居中) | `PB6` (SCL), `PB7` (SDA), `3V3`, `GND` | 封装库无现成 OLED 封装，板载 1×4 排针**焊排母后直插 1.3 寸 OLED 模块**，与 MAX30102 共用硬件 I2C1 |
+| **MAX30102 血氧模块** | `U5` (`2×4P` 模块焊盘, Bottom 丝印 `MAX10302`) | `PB6` (SCL), `PB7` (SDA), `PB5` (INT), `3V3`, `GND` | 位于 PCB 底层贴肤侧，400 kHz I2C1 通信 + `PB5` 100 Hz Data-Ready 中断同步 |
+| **TYPE-C 供电与降压** | `USB1` (`TYPE-C 16PIN`) + `U1` (`AMS1117-3.3`) | `PA12` (`USB_D+`), `PA11` (`USB_D-`) | CC1/CC2 `5.1kΩ` 下拉、D+ `1.5kΩ` 上拉；`+5V → 3V3` 配合 `C1/C2 (10µF)` 与 `C4~C7 (4×100nF)` 去耦 |
+| **VBAT 备用电源** | `U6` (`CR1220` 电池座) + `U7` (`BAT54C`) | `VBAT` (Pin 1) | 双肖特基二极管实现 `3V3` 与纽扣电池无感切换，保障内部 RTC 掉电持续走时 |
+| **SWD 调试下载口** | `H1` (`1×4P 2.54mm`, Bottom 丝印 `SW下载口`) | `PA13` (SWDIO), `PA14` (SWCLK), `3V3`, `GND` | 标准 4 线 ST-Link 下载与在线仿真接口（带 `C8 100nF` 去耦） |
+| **USART1 串口引出** | `H3` (`1×4P 2.54mm`, Bottom 丝印 `UART1`) | `PA9` (TX), `PA10` (RX), `3V3`, `GND` | `115200 bps, 8-N-1` 对接上位机，100 Hz 上传 KV / CSV 实时数据 |
+| **按键与指示灯** | `SW0` (复位), `SW1/SW2` (Bottom), `LED1/2`, `LED6` (RGB) | `NRST`, `PA4/PA5`, `PC13`, `PA6/PA7/PB0` | `SW1/SW2` 均带 `100nF` 硬件 RC 消抖；`LED2 (PC13)` 心跳指示，`LED6` 3528 RGB 三色状态灯 |
+
+> **软硬件版本备注**：下位机固件已完成完整上机联调与精度验证（原型联调固件中双按键映射在 `PB12/PB13`，移植至本四层 PCB 实体板时仅需将 `code/fun.h` 中的按键宏切换为 `PA4/PA5` 即可无缝适配，其余 I2C1 `PB6/PB7`、MAX30102 `INT (PB5)`、USART1 `PA9/PA10`、心跳灯 `PC13` 与 SWD 引脚定义 100% 一致）。
 
 ---
 
@@ -77,22 +126,16 @@
 
 ---
 
-## 硬件接线与按键交互
-
-| 外设 / 模块 | STM32F103C8T6 引脚 | 配置参数 | 说明 |
-| :--- | :--- | :--- | :--- |
-| **MAX30102** | `PB6` (SCL), `PB7` (SDA), `PB5` (INT) | I2C1 `400 kHz` (`0xAE`), `PB5` 上拉轮询 | 18-bit 双光采集，100 Hz 数据就绪同步 |
-| **1.3" SH1106 OLED** | `PB6` (SCL), `PB7` (SDA) | 共用 I2C1 (`0x78`), 页寻址 `0x02` 偏移 | 每 10 ms 分时刷 1 页（`2.9 ms`） |
-| **USART1 (CH340)** | `PA9` (TX), `PA10` (RX) | `115200 bps, 8-N-1` | 100 Hz 上传 KV / 7 列 CSV 双格式数据 |
-| **双按键** | `PB12` (Key 1), `PB13` (Key 2) | GPIO 软件下拉（按下高电平） | Key 1 切主界面/返回；Key 2 移光标/切图，长按 ≥800 ms 确认/冻结/反色 |
-| **心跳 LED** | `PC13` | 推挽输出（低电平点亮） | 随脉搏呼吸闪烁；I2C 异常 100 ms 快闪 |
-
----
-
 ## 目录结构
 
 ```text
 OxyPulse-STM32-SpO2-Monitor/
+├── hardware/                    # 四层板 PCB 硬件图纸（嘉立创 EDA 专业版导出）
+│   ├── OxyPulse_Schematic_4Layer_V1.0.pdf   # 2 页完整原理图 PDF（主控电路 + 外设接口）
+│   ├── OxyPulse_PCB_4Layer_V1.0.pdf         # 6 页四层 PCB 图纸合集 PDF（3D / 2D / 布线 / 叠层）
+│   ├── schematic_1_mcu.png / schematic_2_peripherals.png
+│   ├── pcb_3d_top.png / pcb_3d_bottom.png / pcb_3d_top_ortho.png / pcb_3d_bottom_ortho.png
+│   ├── pcb_2d_top.png / pcb_2d_bottom.png / pcb_layout_routing.png / pcb_4layer_stackup.png
 ├── firmware/xueyang/            # STM32F103C8T6 下位机完整 Keil uVision + CubeMX 工程
 │   ├── code/                    # 核心手写模块（与 CubeMX Core/ 彻底解耦，防重生成覆盖）
 │   │   ├── headfile.h           # 统一总头文件与全局状态声明
@@ -122,20 +165,22 @@ OxyPulse-STM32-SpO2-Monitor/
 ### 1. 下位机固件编译与烧录
 1. 使用 **Keil MDK-ARM (uVision 5)** 打开 `firmware/xueyang/MDK-ARM/xueyang.uvprojx`；
 2. 直接点击 **Build (F7)**（已实测 ARMCLANG V6.16 与 ARMCC V5.06 均 `0 Error, 0 Warning`）；
-3. 通过 ST-Link 连接 `PA13/PA14 (SWD)` 烧录至 STM32F103C8T6，上电 5 秒播放双校徽动画后即进入 `DATA` 主界面。
+3. 通过 ST-Link 连接板载 `H1 (SW下载口: PA13/PA14)` 烧录至 STM32F103C8T6，上电 5 秒播放双校徽动画后即进入 `DATA` 主界面。
 
 ### 2. 上位机运行（支持真机串口与离线仿真）
 ```bash
 cd host
 pip install -r requirements.txt
-python main.py          # 连接 CH340 串口 (115200 bps) 实时监测
+python main.py          # 连接 UART1 串口 (115200 bps) 实时监测
 python main.py --demo   # 无需硬件，直接启动高保真 MAX30102 生理信号仿真
 ```
 
 ---
 
-## 技术文档
+## 技术文档与图纸
 
+- [四层板系统原理图 (PDF · 2 页)](hardware/OxyPulse_Schematic_4Layer_V1.0.pdf)
+- [四层板 PCB 3D / 2D / 布线 / 叠层图纸合集 (PDF · 6 页)](hardware/OxyPulse_PCB_4Layer_V1.0.pdf)
 - [STM32 下位机代码结构与全流程详解 (PDF)](docs/STM32下位机_改写版代码结构与全流程详解.pdf)
 - [OxyPulse 上位机代码结构与运行流程详解 (PDF)](docs/OxyPulse_代码结构与运行流程详解.pdf)
 
