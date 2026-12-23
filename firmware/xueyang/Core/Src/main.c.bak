@@ -1,0 +1,287 @@
+/**
+  ******************************************************************************
+  * @file    main.c
+  * @brief   STM32F103C8T6 + MAX30102 ??/????,??? USART1 ????
+  *
+  *  ????:MH-ET LIVE MAX30102 STM32 (MAXREFDES117#) ? main.cpp,
+  *  ?? STM32 HAL ? + ? C ??,??????????????CSV ???
+  *
+  *  -- ??(? CubeMX ????)----------------------------------------
+  *    PA9   USART1_TX  -> USB-TTL ? RXD
+  *    PA10  USART1_RX  <- USB-TTL ? TXD
+  *    PB6   I2C1_SCL   -> MAX30102 SCL
+  *    PB7   I2C1_SDA   -> MAX30102 SDA
+  *    PB5   GPIO_EXTI5 <- MAX30102 INT (???????????,EXTI ???)
+  *    PC13  ?? LED   -> ????
+  *
+  *  -- ???? --------------------------------------------------------
+  *    1. ? max30102.c/.h?algorithm.c/.h ?? Keil ??? User ?
+  *    2. main.c ??????(???????? USER CODE ?????)
+  *    3. ???? 115200 8-N-1 ???? COM ?
+  *    4. ?????? MAX30102 OK, PartID=0x15,????????
+  *
+  *  -- ????(? 10ms ??,? 100Hz)--------------------------------
+  *    red=12345, ir=23456, HR=72, HRvalid=1, SpO2=98, SPO2Valid=1, finger=1
+  *    CSV ?:red,ir,hr,hr_valid,spo2,spo2_valid,finger
+  ******************************************************************************
+  */
+
+/* Includes ------------------------------------------------------------------*/
+#include "main.h"
+#include "i2c.h"
+#include "usart.h"
+#include "gpio.h"
+#include "max30102.h"
+#include "algorithm.h"
+
+/* Private define ------------------------------------------------------------*/
+#define HR_INVALID_VALUE       (-999)
+#define SPO2_INVALID_VALUE     (-999)
+
+/* ??????:IR ????????????(????????) */
+#define FINGER_IR_THRESHOLD    (30000UL)
+
+/* ????:100Hz ??? 10ms ????,?? 50ms ????????? */
+#define SAMPLE_TIMEOUT_MS      (50U)
+
+/* Private variables ---------------------------------------------------------*/
+/* ???????:?? / ??,? 500 ?(5 ? @100Hz) */
+uint32_t aun_ir_buffer[BUFFER_SIZE];
+uint32_t aun_red_buffer[BUFFER_SIZE];
+
+/* ???? */
+int32_t n_spo2         = SPO2_INVALID_VALUE;
+int32_t n_heart_rate   = HR_INVALID_VALUE;
+int8_t  ch_spo2_valid  = 0;
+int8_t  ch_hr_valid    = 0;
+
+/* ???? */
+static uint8_t  part_id            = 0;
+static uint32_t finger_flag        = 0;
+static uint32_t sample_timeout_cnt = 0;    /* ?????? */
+
+/* Private function prototypes -----------------------------------------------*/
+static void MID_PrintBanner(void);
+static void MID_ShiftBuffer(void);
+static void MID_ReportResult(uint32_t red, uint32_t ir);
+static void MID_LedHeartbeat(uint32_t ir_now, uint32_t ir_prev,
+                             uint32_t ir_min, uint32_t ir_max);
+
+/* ========================================================================== */
+/*                             ???                                          */
+/* ========================================================================== */
+int main(void)
+{
+    HAL_StatusTypeDef ret;
+    uint32_t un_min, un_max, un_prev_data;
+    int32_t  i;
+
+    /* MCU ??? */
+    HAL_Init();
+    SystemClock_Config();     /* ? CubeMX ??,72MHz */
+    MX_GPIO_Init();
+    MX_I2C1_Init();
+    MX_USART1_UART_Init();
+
+    /* ---------- ?? 1:????? I2C ?? ---------- */
+    ret = MAX30102_Reset();
+    if (ret != HAL_OK) {
+        while (1) {
+            HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);     /* LED ???? = I2C ?? */
+            HAL_Delay(100);
+        }
+    }
+
+    ret = MAX30102_ReadPartID(&part_id);
+    if (ret != HAL_OK) {
+        part_id = 0x00;
+    }
+
+    /* ---------- ?? 2:?? Banner + CSV ? ---------- */
+    MID_PrintBanner();
+
+    /* ---------- ?? 3:??? MAX30102(100Hz, SpO2 ??) ---------- */
+    ret = MAX30102_Init();
+    if (ret != HAL_OK) {
+        while (1) {
+            HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+            HAL_Delay(100);
+        }
+    }
+
+    /* ---------- ?? 4:??? 500 ?(? 5 ?),?????? ---------- */
+    un_min = 0x3FFFFUL;
+    un_max = 0;
+
+    for (i = 0; i < BUFFER_SIZE; i++) {
+        if (MAX30102_WaitSample(SAMPLE_TIMEOUT_MS) == HAL_OK) {
+            if (MAX30102_ReadFIFO(&aun_red_buffer[i], &aun_ir_buffer[i]) != HAL_OK) {
+                aun_red_buffer[i] = 0;
+                aun_ir_buffer[i]  = 0;
+            }
+        } else {
+            aun_red_buffer[i] = 0;          /* ??:? 0,????????? */
+            aun_ir_buffer[i]  = 0;
+        }
+
+        if (un_min > aun_red_buffer[i]) { un_min = aun_red_buffer[i]; }
+        if (un_max < aun_red_buffer[i]) { un_max = aun_red_buffer[i]; }
+
+        printf("red=%lu, ir=%lu\r\n",
+               (unsigned long)aun_red_buffer[i], (unsigned long)aun_ir_buffer[i]);
+    }
+    un_prev_data = (i > 0) ? aun_red_buffer[i - 1] : 0;
+
+    /* ?????:?? + ?? */
+    maxim_heart_rate_and_oxygen_saturation(aun_ir_buffer, BUFFER_SIZE,
+                                           aun_red_buffer,
+                                           &n_spo2, &ch_spo2_valid,
+                                           &n_heart_rate, &ch_hr_valid);
+
+    /* ---------- ?? 5:???? ---------- */
+    while (1) {
+        /* 5.1 ????? 100 ?(????? 1 ???) */
+        MID_ShiftBuffer();
+
+        /* 5.2 ???????? */
+        un_min = 0x3FFFFUL;
+        un_max = 0;
+        for (i = 0; i < BUFFER_SIZE - FS; i++) {
+            if (un_min > aun_red_buffer[i]) { un_min = aun_red_buffer[i]; }
+            if (un_max < aun_red_buffer[i]) { un_max = aun_red_buffer[i]; }
+        }
+
+        /* 5.3 ?? 100 ?,???? */
+        for (i = BUFFER_SIZE - FS; i < BUFFER_SIZE; i++) {
+            un_prev_data = (i > 0) ? aun_red_buffer[i - 1] : 0;
+
+            if (MAX30102_WaitSample(SAMPLE_TIMEOUT_MS) == HAL_OK) {
+                if (MAX30102_ReadFIFO(&aun_red_buffer[i], &aun_ir_buffer[i]) != HAL_OK) {
+                    aun_red_buffer[i] = 0;
+                    aun_ir_buffer[i]  = 0;
+                }
+                sample_timeout_cnt = 0;
+            } else {
+                /* ????:???????,?????? */
+                aun_red_buffer[i] = aun_red_buffer[i - 1];
+                aun_ir_buffer[i]  = aun_ir_buffer[i - 1];
+                sample_timeout_cnt++;
+                if (sample_timeout_cnt >= 3) {
+                    printf("ERR: MAX30102 no data, check I2C/INT\r\n");
+                    sample_timeout_cnt = 0;
+                }
+            }
+
+            /* ????:IR ????? */
+            finger_flag = MAX30102_FingerDetected(aun_ir_buffer[i], FINGER_IR_THRESHOLD);
+
+            /* ?????:????????????,??????? */
+            MID_LedHeartbeat(aun_red_buffer[i], un_prev_data, un_min, un_max);
+
+            /* 5.4 ??????????? */
+            MID_ReportResult(aun_red_buffer[i], aun_ir_buffer[i]);
+        }
+
+        /* 5.5 ?????????? */
+        maxim_heart_rate_and_oxygen_saturation(aun_ir_buffer, BUFFER_SIZE,
+                                               aun_red_buffer,
+                                               &n_spo2, &ch_spo2_valid,
+                                               &n_heart_rate, &ch_hr_valid);
+
+        HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+    }
+}
+
+/* ========================================================================== */
+/*                             ????                                        */
+/* ========================================================================== */
+
+/**
+  * @brief  ??????? CSV ??
+  */
+static void MID_PrintBanner(void)
+{
+    HAL_Delay(50);
+    printf("\r\n======================================\r\n");
+    printf(" STM32F103C8T6 + MAX30102 SpO2 / HR\r\n");
+    printf(" UART1 115200 8-N-1\r\n");
+    printf(" PartID = 0x%02X\r\n", part_id);
+    if (part_id != MAX30102_PART_ID) {
+        printf(" WARNING: PartID should be 0x15, check wiring!\r\n");
+    } else {
+        printf(" MAX30102 OK, PartID=0x15\r\n");
+    }
+    printf("======================================\r\n");
+    printf("red,ir,hr,hr_valid,spo2,spo2_valid,finger\r\n");
+}
+
+/**
+  * @brief  ????? 100 ?(???? 1 ???,??? 400 ?)
+  */
+static void MID_ShiftBuffer(void)
+{
+    int32_t k;
+    for (k = FS; k < BUFFER_SIZE; k++) {
+        aun_red_buffer[k - FS] = aun_red_buffer[k];
+        aun_ir_buffer[k - FS]  = aun_ir_buffer[k];
+    }
+}
+
+/**
+  * @brief  ?????????
+  * @note   ??????(????/Plotter)???,????????:
+  *         1) ??????  red=..., ir=..., HR=...
+  *         2) ???? CSV ??,?? printf ???????? CSV ??
+  */
+static void MID_ReportResult(uint32_t red, uint32_t ir)
+{
+    printf("red=%lu, ir=%lu, HR=%ld, HRvalid=%d, SpO2=%ld, SPO2Valid=%d, finger=%lu\r\n",
+           (unsigned long)red, (unsigned long)ir,
+           (long)n_heart_rate, (int)ch_hr_valid,
+           (long)n_spo2, (int)ch_spo2_valid,
+           (unsigned long)finger_flag);
+
+    /* --- ? CSV ?(? Python / ????????),??? ---
+    printf("%lu,%lu,%ld,%d,%ld,%d,%lu\r\n",
+           (unsigned long)red, (unsigned long)ir,
+           (long)n_heart_rate, (int)ch_hr_valid,
+           (long)n_spo2, (int)ch_spo2_valid,
+           (unsigned long)finger_flag);
+    --- */
+}
+
+/**
+  * @brief  PC13 ????
+  * @note   ????(?????)???,??????;??????
+  */
+static void MID_LedHeartbeat(uint32_t ir_now, uint32_t ir_prev,
+                             uint32_t ir_min, uint32_t ir_max)
+{
+    static int32_t n_brightness = 0;
+    int32_t f_temp;
+    int32_t range;
+
+    range = (int32_t)(ir_max - ir_min);
+    if (range <= 0) {
+        range = 1;
+    }
+
+    if (ir_now > ir_prev) {
+        f_temp = (int32_t)(ir_now - ir_prev);
+        f_temp = (f_temp * 255) / range;
+        n_brightness -= f_temp;
+        if (n_brightness < 0) { n_brightness = 0; }
+    } else {
+        f_temp = (int32_t)(ir_prev - ir_now);
+        f_temp = (f_temp * 255) / range;
+        n_brightness += f_temp;
+        if (n_brightness > 255) { n_brightness = 255; }
+    }
+
+    /* n_brightness ?????????,???? LED */
+    if (n_brightness < 120) {
+        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);   /* ?? LED ????? */
+    } else {
+        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
+    }
+}

@@ -1,0 +1,41 @@
+# Keil MDK-ARM build artifacts & user IDE state
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.bin
+*.elf
+*.map
+*.lst
+*.lnp
+*.htm
+*.dep
+*.build_log.htm
+*.uvguix.*
+*.scvd
+*.sct
+firmware/xueyang/MDK-ARM/xueyang/
+firmware/xueyang/MDK-ARM/DebugConfig/
+firmware/xueyang/MDK-ARM/RTE/
+firmware/xueyang/EWARM/
+*.mxproject
+
+# Python & PyInstaller artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+build/
+dist/
+*.spec
+*.exe
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.tmp
+*.log

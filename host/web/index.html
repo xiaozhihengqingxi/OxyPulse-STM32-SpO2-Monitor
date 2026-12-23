@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OxyPulse — MAX30102 PPG 与血氧监测上位机</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== TOP NAVIGATION BAR ==================== -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <path d="M4 15.5H8.8L11.6 7.5L15 20.5L17.8 13L20.2 15.5H24"
+                  stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-row">
+            <span class="brand-name">OxyPulse</span>
+            <span class="brand-chip">MAX30102</span>
+          </div>
+          <div class="status-inline" id="statusBadge" data-mode="idle">
+            <span class="status-dot"></span>
+            <span id="statusText">待机中</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Serial Quick Bar -->
+      <div class="serial-pill">
+        <div class="select-wrap port-wrap">
+          <select id="portSelect" title="选择 STM32 串口"></select>
+        </div>
+        <button class="icon-btn-sm" id="btnRefreshPorts" title="刷新串口列表">
+          <svg viewBox="0 0 20 20" fill="none">
+            <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6M16.5 3.5v3.2h-3.2"
+                  stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <div class="v-sep"></div>
+        <div class="select-wrap baud-wrap">
+          <select id="baudSelect" title="串口波特率">
+            <option value="9600">9600</option>
+            <option value="19200">19200</option>
+            <option value="38400">38400</option>
+            <option value="57600">57600</option>
+            <option value="115200" selected>115200</option>
+            <option value="230400">230400</option>
+            <option value="460800">460800</option>
+            <option value="921600">921600</option>
+          </select>
+        </div>
+        <button class="btn-primary" id="btnConnect">连接串口</button>
+        <button class="btn-ghost" id="btnSim" title="无需连接硬件，使用高保真 MAX30102 生理信号演示">仿真演示</button>
+      </div>
+
+      <!-- Right View Switcher & Quiet Tools -->
+      <div class="topbar-right">
+        <div class="segmented" id="viewSwitcher">
+          <button class="seg-btn active" data-view="ppg">波形</button>
+          <button class="seg-btn" data-view="fft">频谱</button>
+          <button class="seg-btn" data-view="trend">趋势</button>
+        </div>
+
+        <div class="tool-group">
+          <button class="icon-btn" id="btnPause" title="暂停 / 继续刷新">
+            <svg id="iconPause" viewBox="0 0 20 20" fill="none">
+              <rect x="5.5" y="4.5" width="3" height="11" rx="1" fill="currentColor"/>
+              <rect x="11.5" y="4.5" width="3" height="11" rx="1" fill="currentColor"/>
+            </svg>
+            <svg id="iconPlay" class="hidden" viewBox="0 0 20 20" fill="none">
+              <path d="M6.5 4.8L15.2 10L6.5 15.2V4.8Z" fill="currentColor"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btnClear" title="清空当前波形与缓存">
+            <svg viewBox="0 0 20 20" fill="none">
+              <path d="M4.5 6.5H15.5M8 6.5V4.8C8 4.36 8.36 4 8.8 4H11.2C11.64 4 12 4.36 12 4.8V6.5M6.2 6.5L6.8 15.2C6.84 15.65 7.22 16 7.68 16H12.32C12.78 16 13.16 15.65 13.2 15.2L13.8 6.5"
+                    stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btnExportCsv" title="导出原始与滤波 CSV 数据">
+            <svg viewBox="0 0 20 20" fill="none">
+              <path d="M10 3.8V12.6M10 12.6L6.8 9.4M10 12.6L13.2 9.4M4.2 15.6H15.8"
+                    stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btnScreenshot" title="保存当前高清波形截图 (PNG)">
+            <svg viewBox="0 0 20 20" fill="none">
+              <rect x="3.2" y="5.5" width="13.6" height="10.2" rx="2.4" stroke="currentColor" stroke-width="1.5"/>
+              <circle cx="10" cy="10.6" r="2.6" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M7.2 5.5L8.2 3.8H11.8L12.8 5.5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btnTheme" title="切换浅色 / 深色主题">
+            <svg id="iconMoon" viewBox="0 0 20 20" fill="none">
+              <path d="M15.8 12.4A6.2 6.2 0 0 1 7.6 4.2a6.2 6.2 0 1 0 8.2 8.2Z"
+                    stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <svg id="iconSun" class="hidden" viewBox="0 0 20 20" fill="none">
+              <circle cx="10" cy="10" r="3.4" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M10 3.2V4.8M10 15.2V16.8M3.2 10H4.8M15.2 10H16.8M5.2 5.2L6.3 6.3M13.7 13.7L14.8 14.8M14.8 5.2L13.7 6.3M6.3 13.7L5.2 14.8"
+                    stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <button class="btn-drawer-trigger" id="btnOpenDrawer">
+          <svg viewBox="0 0 20 20" fill="none">
+            <path d="M3.5 6H16.5M3.5 10H16.5M3.5 14H16.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <circle cx="7" cy="6" r="1.8" fill="var(--bg-surface)" stroke="currentColor" stroke-width="1.5"/>
+            <circle cx="13" cy="10" r="1.8" fill="var(--bg-surface)" stroke="currentColor" stroke-width="1.5"/>
+            <circle cx="8.5" cy="14" r="1.8" fill="var(--bg-surface)" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+          <span>参数与串口</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== MAIN FOCUS WORKSPACE ==================== -->
+    <main class="main-content">
+      <!-- KPI Vital Strip -->
+      <section class="kpi-grid">
+        <!-- SpO2 Non-linear (Hero) -->
+        <article class="kpi-card kpi-hero">
+          <div class="kpi-head">
+            <span class="kpi-label">SpO₂ · 非线性模型</span>
+            <span class="kpi-pill pill-teal" id="spo2Grade">Maxim</span>
+          </div>
+          <div class="kpi-body">
+            <span class="kpi-val val-teal" id="valSpo2Nl">--.-</span>
+            <span class="kpi-unit">%</span>
+          </div>
+          <div class="kpi-foot">
+            <div class="micro-track"><div class="micro-fill fill-teal" id="barSpo2Nl" style="width:0%"></div></div>
+            <span class="kpi-sub">Maxim 二次经验公式</span>
+          </div>
+        </article>
+
+        <!-- SpO2 Linear -->
+        <article class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">SpO₂ · 线性模型</span>
+            <span class="kpi-tag">110 − 25R</span>
+          </div>
+          <div class="kpi-body">
+            <span class="kpi-val" id="valSpo2Lin">--.-</span>
+            <span class="kpi-unit">%</span>
+          </div>
+          <div class="kpi-foot">
+            <div class="micro-track"><div class="micro-fill fill-ir" id="barSpo2Lin" style="width:0%"></div></div>
+            <span class="kpi-sub" id="subRatioR">光吸收比 R = --</span>
+          </div>
+        </article>
+
+        <!-- Heart Rate -->
+        <article class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">实时心率 · HR</span>
+            <span class="heart-wrap" id="heartIcon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="currentColor">
+                <path d="M10 16.8l-1.15-1.05C4.7 12 2 9.55 2 6.55 2 4.1 3.92 2.2 6.35 2.2c1.38 0 2.7.64 3.65 1.65.95-1.01 2.27-1.65 3.65-1.65C16.08 2.2 18 4.1 18 6.55c0 3-2.7 5.45-6.85 9.2L10 16.8z"/>
+              </svg>
+            </span>
+          </div>
+          <div class="kpi-body">
+            <span class="kpi-val" id="valHr">--</span>
+            <span class="kpi-unit">BPM</span>
+          </div>
+          <div class="kpi-foot">
+            <div class="micro-track"><div class="micro-fill fill-red" id="barHr" style="width:0%"></div></div>
+            <span class="kpi-sub" id="subPi">灌注指数 PI --</span>
+          </div>
+        </article>
+
+        <!-- STM32 MCU Reference Card (Replaces unused Temperature card) -->
+        <article class="kpi-card kpi-mcu">
+          <div class="kpi-head">
+            <span class="kpi-label">下位机参考 · STM32</span>
+            <span class="kpi-pill pill-neutral" id="mcuBadge">等待连接</span>
+          </div>
+          <div class="mcu-pair">
+            <div class="mcu-cell">
+              <span class="mcu-k">SpO₂</span>
+              <div class="mcu-v-row"><span class="mcu-val" id="valMcuSpo2">--</span><span class="mcu-u">%</span></div>
+            </div>
+            <div class="mcu-div"></div>
+            <div class="mcu-cell">
+              <span class="mcu-k">HR</span>
+              <div class="mcu-v-row"><span class="mcu-val" id="valMcuHr">--</span><span class="mcu-u">BPM</span></div>
+            </div>
+          </div>
+          <div class="kpi-foot">
+            <span class="kpi-sub" id="subMcu">STM32 查表算法实时对照</span>
+          </div>
+        </article>
+
+        <!-- Read Buffer Telemetry -->
+        <article class="kpi-card kpi-buffer">
+          <div class="kpi-head">
+            <span class="kpi-label">串口缓存 · Read Buffer</span>
+            <span class="kpi-pill pill-neutral" id="sqiBadge">等待信号</span>
+          </div>
+          <div class="buffer-box" id="readBuffer" title="">等待 STM32 串口数据...</div>
+          <div class="kpi-foot">
+            <span class="kpi-sub" id="bufferStats">速率 0.0 Hz · 累计 0 帧</span>
+          </div>
+        </article>
+      </section>
+
+      <!-- Immersive Visualization Area -->
+      <section class="viz-stage">
+        <!-- View 1: Dual-Channel PPG -->
+        <div class="view-pane active" id="viewPpg">
+          <div class="wave-card">
+            <div class="wave-bar">
+              <div class="wave-title-group">
+                <span class="ch-dot dot-red"></span>
+                <span class="ch-name">RED · 660 nm</span>
+                <span class="ch-desc">红光反射通道</span>
+              </div>
+              <div class="wave-quick-actions">
+                <button class="chip-toggle active" id="quickFilterToggle">
+                  <span class="chip-dot"></span>数字滤波
+                </button>
+                <button class="chip-toggle active" id="quickOverlayToggle">
+                  <span class="chip-dot"></span>叠加原始对比
+                </button>
+                <span class="wave-stats" id="statsRed">DC -- · AC --</span>
+              </div>
+            </div>
+            <div class="canvas-box">
+              <canvas id="canvasRed"></canvas>
+              <div class="empty-hint" id="emptyHintRed">连接 STM32 串口或点击顶部「仿真演示」开始采集实时 PPG 波形</div>
+            </div>
+          </div>
+
+          <div class="wave-card">
+            <div class="wave-bar">
+              <div class="wave-title-group">
+                <span class="ch-dot dot-ir"></span>
+                <span class="ch-name">IR · 880 nm</span>
+                <span class="ch-desc">红外光反射通道 · 自动脉搏峰检出</span>
+              </div>
+              <div class="wave-quick-actions">
+                <button class="chip-toggle" id="quickInvertToggle">
+                  <span class="chip-dot"></span>正向翻转
+                </button>
+                <span class="wave-stats" id="statsIr">DC -- · AC --</span>
+              </div>
+            </div>
+            <div class="canvas-box">
+              <canvas id="canvasIr"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- View 2: FFT Spectrum -->
+        <div class="view-pane" id="viewFft">
+          <div class="wave-card wave-card-full">
+            <div class="wave-bar">
+              <div class="wave-title-group">
+                <span class="ch-dot dot-teal"></span>
+                <span class="ch-name">IR 通道实时频谱分析 · FFT</span>
+                <span class="ch-desc">直观验证带通滤波与 50 Hz 工频陷波抑噪效果</span>
+              </div>
+              <div class="fft-legend">
+                <span class="leg-item"><i class="leg-line leg-raw"></i>原始含噪频谱</span>
+                <span class="leg-item"><i class="leg-line leg-filt"></i>滤波后频谱</span>
+                <span class="leg-item"><i class="leg-band"></i>生理通带</span>
+              </div>
+            </div>
+            <div class="canvas-box">
+              <canvas id="canvasFft"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- View 3: Vital Trends -->
+        <div class="view-pane" id="viewTrend">
+          <div class="wave-card">
+            <div class="wave-bar">
+              <div class="wave-title-group">
+                <span class="ch-dot dot-teal"></span>
+                <span class="ch-name">SpO₂ 血氧饱和度历史趋势</span>
+                <span class="ch-desc">95% – 100% 为临床正常参考区</span>
+              </div>
+              <div class="fft-legend">
+                <span class="leg-item"><i class="leg-line leg-filt"></i>非线性 (Maxim)</span>
+                <span class="leg-item"><i class="leg-line leg-ir-dash"></i>线性模型</span>
+              </div>
+            </div>
+            <div class="canvas-box">
+              <canvas id="canvasTrendSpo2"></canvas>
+            </div>
+          </div>
+
+          <div class="wave-card">
+            <div class="wave-bar">
+              <div class="wave-title-group">
+                <span class="ch-dot dot-red"></span>
+                <span class="ch-name">Heart Rate 心率历史趋势 (BPM)</span>
+              </div>
+            </div>
+            <div class="canvas-box">
+              <canvas id="canvasTrendHr"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== SLIDE-OVER SETTINGS DRAWER ==================== -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="settingsDrawer" aria-hidden="true">
+    <div class="drawer-header">
+      <span class="drawer-title">参数与串口配置</span>
+      <button class="icon-btn" id="btnCloseDrawer" title="关闭 (Esc)">
+        <svg viewBox="0 0 20 20" fill="none">
+          <path d="M5.5 5.5L14.5 14.5M14.5 5.5L5.5 14.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-tabs" id="drawerTabs">
+      <button class="dtab active" data-tab="dsp">滤波与算法</button>
+      <button class="dtab" data-tab="serial">串口与终端</button>
+      <button class="dtab" data-tab="sim">仿真信号</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- TAB 1: DSP & Algorithm -->
+      <div class="dtab-pane active" id="dtabDsp">
+        <div class="setting-group">
+          <div class="group-title">数字滤波管线</div>
+          <label class="toggle-row">
+            <div>
+              <div class="row-label">启用数字滤波</div>
+              <div class="row-desc">实时开启或关闭以对比去噪效果</div>
+            </div>
+            <input type="checkbox" class="ios-switch" id="swFilterMaster" checked />
+          </label>
+          <label class="toggle-row">
+            <div>
+              <div class="row-label">50 Hz 工频陷波滤波</div>
+              <div class="row-desc">抑制室内照明灯光频闪干扰</div>
+            </div>
+            <input type="checkbox" class="ios-switch" id="swNotch" checked />
+          </label>
+          <label class="toggle-row">
+            <div>
+              <div class="row-label">Butterworth 零相位带通</div>
+              <div class="row-desc">同时抑制呼吸漂移与高频散粒噪声</div>
+            </div>
+            <input type="checkbox" class="ios-switch" id="swBandpass" checked />
+          </label>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>带通下限截止频率</span>
+              <span class="mono-val" id="lblLowcut">0.50 Hz</span>
+            </div>
+            <input type="range" id="rngLowcut" min="0.2" max="1.5" step="0.05" value="0.5" />
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>带通上限截止频率</span>
+              <span class="mono-val" id="lblHighcut">5.0 Hz</span>
+            </div>
+            <input type="range" id="rngHighcut" min="2.5" max="15.0" step="0.5" value="5.0" />
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>滤波器阶数</span>
+              <span class="mono-val" id="lblOrder">3 阶</span>
+            </div>
+            <input type="range" id="rngOrder" min="1" max="5" step="1" value="3" />
+          </div>
+
+          <label class="toggle-row">
+            <div>
+              <div class="row-label">Savitzky-Golay 形态平滑</div>
+              <div class="row-desc">保留脉搏主波与重搏切迹形态</div>
+            </div>
+            <input type="checkbox" class="ios-switch" id="swSavgol" checked />
+          </label>
+        </div>
+
+        <div class="setting-group">
+          <div class="group-title">波形显示与采样</div>
+          <label class="toggle-row">
+            <div><div class="row-label">叠加原始含噪波形</div></div>
+            <input type="checkbox" class="ios-switch" id="swOverlay" checked />
+          </label>
+          <label class="toggle-row">
+            <div><div class="row-label">去直流偏置（仅显示 AC）</div></div>
+            <input type="checkbox" class="ios-switch" id="swRemoveDc" />
+          </label>
+          <label class="toggle-row">
+            <div><div class="row-label">生理正向翻转（峰朝上）</div></div>
+            <input type="checkbox" class="ios-switch" id="swInvert" />
+          </label>
+          <label class="toggle-row">
+            <div><div class="row-label">标出 IR 脉搏峰值点</div></div>
+            <input type="checkbox" class="ios-switch" id="swPeaks" checked />
+          </label>
+
+          <div class="inline-pair">
+            <div class="field">
+              <label>采样率 (Hz)</label>
+              <select id="selSampleRate">
+                <option value="50">50 Hz</option>
+                <option value="100" selected>100 Hz</option>
+                <option value="200">200 Hz</option>
+                <option value="400">400 Hz</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>显示时间窗</label>
+              <select id="selWindowSec">
+                <option value="4">4 秒</option>
+                <option value="6" selected>6 秒</option>
+                <option value="8">8 秒</option>
+                <option value="10">10 秒</option>
+                <option value="12">12 秒</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="group-title">血氧模型与校准</div>
+          <div class="inline-pair">
+            <div class="field">
+              <label>线性截距 a</label>
+              <input type="number" id="inpLinA" value="110.0" step="0.5" min="90" max="130" />
+            </div>
+            <div class="field">
+              <label>线性斜率 b</label>
+              <input type="number" id="inpLinB" value="25.0" step="0.5" min="5" max="50" />
+            </div>
+          </div>
+          <div class="formula-card">
+            <div>R = (AC<sub>red</sub> / DC<sub>red</sub>) / (AC<sub>ir</sub> / DC<sub>ir</sub>)</div>
+            <div>非线性：SpO₂ = −45.060 R² + 30.354 R + 94.845</div>
+            <div>线性：SpO₂ = a − b · R（与 STM32 查表同源）</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Serial & Terminal -->
+      <div class="dtab-pane" id="dtabSerial">
+        <div class="setting-group">
+          <div class="group-title">STM32 串口通信协议</div>
+          <div class="field">
+            <label>帧解析模式</label>
+            <select id="selProtocol">
+              <option value="auto" selected>自动识别（STM32 键值 & 7列 CSV 通用）</option>
+            </select>
+          </div>
+          <label class="toggle-row">
+            <div>
+              <div class="row-label">交换 RED 与 IR 通道顺序</div>
+              <div class="row-desc">若调试时需对调红光与红外通道可一键切换</div>
+            </div>
+            <input type="checkbox" class="ios-switch" id="swSwapCh" />
+          </label>
+          <div class="inline-triple">
+            <div class="field">
+              <label>数据位</label>
+              <select id="selDatabits">
+                <option value="8" selected>8 位</option>
+                <option value="7">7 位</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>校验位</label>
+              <select id="selParity">
+                <option value="N" selected>无校验</option>
+                <option value="E">偶校验</option>
+                <option value="O">奇校验</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>停止位</label>
+              <select id="selStopbits">
+                <option value="1" selected>1 位</option>
+                <option value="2">2 位</option>
+              </select>
+            </div>
+          </div>
+          <div class="formula-card">
+            <div style="font-weight:600;margin-bottom:3px;">已原生对接你的 STM32F103 固件格式：</div>
+            <div>USART1 · 115200 8-N-1 · 100 Hz</div>
+            <div>red=..., ir=..., HR=..., HRvalid=..., SpO2=..., SPO2Valid=..., finger=...</div>
+            <div style="opacity:.75;margin-top:2px;">同步兼容前 5s 预热行 (red, ir) 与纯 7 列 CSV</div>
+          </div>
+        </div>
+
+        <div class="setting-group terminal-group">
+          <div class="terminal-head">
+            <span class="group-title" style="margin:0;">串口收发日志</span>
+            <div class="terminal-btns">
+              <button class="mini-btn" id="btnLogPause">暂停滚动</button>
+              <button class="mini-btn" id="btnLogClear">清屏</button>
+            </div>
+          </div>
+          <div class="terminal-box" id="terminalLog"></div>
+          <div class="tx-bar">
+            <input type="text" id="inpTx" placeholder="可选：发送自定义调试数据..." />
+            <label class="hex-check"><input type="checkbox" id="chkTxHex" />HEX</label>
+            <button class="btn-primary btn-sm" id="btnSendTx">发送</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Simulator -->
+      <div class="dtab-pane" id="dtabSim">
+        <div class="setting-group">
+          <div class="group-title">MAX30102 生理信号仿真器</div>
+          <button class="btn-primary btn-full" id="btnSimDrawer">启动仿真演示</button>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>模拟心率 (HR)</span>
+              <span class="mono-val" id="lblSimHr">75 BPM</span>
+            </div>
+            <input type="range" id="rngSimHr" min="45" max="150" step="1" value="75" />
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>目标血氧 (SpO₂)</span>
+              <span class="mono-val" id="lblSimSpo2">98.2 %</span>
+            </div>
+            <input type="range" id="rngSimSpo2" min="84.0" max="99.5" step="0.1" value="98.2" />
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>50 Hz 工频光照干扰</span>
+              <span class="mono-val" id="lblSim50">45 cnt</span>
+            </div>
+            <input type="range" id="rngSim50" min="0" max="240" step="5" value="45" />
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>高频散粒噪声</span>
+              <span class="mono-val" id="lblSimNoise">22 cnt</span>
+            </div>
+            <input type="range" id="rngSimNoise" min="0" max="110" step="2" value="22" />
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span>呼吸基线漂移</span>
+              <span class="mono-val" id="lblSimWander">140 cnt</span>
+            </div>
+            <input type="range" id="rngSimWander" min="0" max="420" step="10" value="140" />
+          </div>
+
+          <label class="toggle-row">
+            <div>
+              <div class="row-label">手指贴合传感器</div>
+              <div class="row-desc">关闭可测试「未检测到手指」容错逻辑</div>
+            </div>
+            <input type="checkbox" class="ios-switch" id="swSimFinger" checked />
+          </label>
+        </div>
+
+        <div class="setting-group">
+          <div class="group-title">答辩演示预设场景</div>
+          <div class="preset-stack">
+            <button class="preset-btn" data-preset="normal">
+              <strong>静息健康态</strong>
+              <span>75 BPM · SpO₂ 98.2% · 常规微弱干扰</span>
+            </button>
+            <button class="preset-btn" data-preset="noisy">
+              <strong>强工频 + 基线漂移</strong>
+              <span>82 BPM · 210 cnt 50Hz · 一键验证滤波实力</span>
+            </button>
+            <button class="preset-btn" data-preset="hypoxia">
+              <strong>运动与低血氧预警</strong>
+              <span>118 BPM · SpO₂ 91.5% · 触发低氧状态提示</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Floating Minimalist Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
